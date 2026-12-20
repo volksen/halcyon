@@ -1,6 +1,6 @@
 {
-  "name": "halcyon-pebble",
-  "author": "Freakified",
+  "name": "12-halcyon-pebble",
+  "author": "volksen",
   "version": "2.5.3",
   "keywords": [
     "pebble-watchface"
@@ -11,8 +11,8 @@
     "check:i18n": "node scripts/check-languages.js"
   },
   "pebble": {
-    "displayName": "Halcyon",
-    "uuid": "c8e97ab8-7c12-45fb-975d-e85d5de61e8b",
+    "displayName": "12hour-Halcyon",
+    "uuid": "92d9a090-404d-48f4-bc94-ca3c9cad3e18",
     "sdkVersion": "3",
     "enableMultiJS": true,
     "targetPlatforms": [

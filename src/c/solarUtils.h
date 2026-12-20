@@ -7,6 +7,8 @@
 
 // default day times
 #define DAY_END_MINUTE 1440
+#define MINUTES_PER_HALF_DAY 720
+#define RING_DUAL_MIN_GAP_MINUTES 40
 #define TWILIGHT_DURATION 30
 #define SUNRISE_DURATION 60
 
@@ -47,3 +49,23 @@ extern SolarInfo currentSolarInfo;
  * Determines if it is night time based on solar data for the given minutes since midnight
  */
 bool isNightTime(int currentMinutes);
+
+typedef struct {
+  int start; // inclusive, 0..719
+  int end;   // exclusive, 1..720 (start < end)
+} RingSpan;
+
+typedef struct {
+  bool showSunrise;
+  int sunriseMinute12; // 0..719 (valid when showSunrise is true)
+  bool showSunset;
+  int sunsetMinute12;  // 0..719 (valid when showSunset is true)
+  int daySpanCount;    // 0, 1, or 2
+  RingSpan daySpans[2];
+} SolarRing12H;
+
+/*
+ * Computes the 12-hour outer ring layout (visible sunrise/sunset markers and
+ * day spans in 0..720, where 0 is 12 o'clock) for the given minute of day.
+ */
+SolarRing12H solarUtils_getRing12H(int currentMinute);

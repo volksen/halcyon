@@ -7,11 +7,14 @@
 
 static ColorTheme currentTheme;
 
-// Time is laid out around the rectangle like a ruler: each side covers 6
-// hours, and the pips, sun and ring all share the same coordinate along a
-// side, so the sun lines up perpendicularly with the pips. Sides are numbered
-// clockwise starting from the top-left corner.
-#define MINUTES_PER_SIDE 360
+// Time is laid out around the rectangle on a 12-hour scale like a regular
+// analog clock: each side covers 3 hours (180 minutes), and the pips, sun and
+// ring all share the same coordinate along a side, so the sun lines up
+// perpendicularly with the pips. Sides are numbered clockwise starting from
+// the top-left corner (10:30).
+#define MINUTES_PER_CYCLE MINUTES_PER_HALF_DAY
+#define MINUTES_PER_SIDE (MINUTES_PER_CYCLE / 4)
+#define RECT_SHIFT_MINUTES (MINUTES_PER_SIDE / 2)
 
 #define PIP_WIDTH 3
 #define PIP_LENGTH 4
@@ -187,16 +190,22 @@ void draw_center_layer(Layer *layer, GContext *ctx) {
   int pipsPerSide = numPips / 4;
 
   for (int i = 0; i < numPips; i++) {
-    bool is_main_pip = ((i - (numPips / 8)) % (numPips / 4) == 0);
+    // On the 12-hour layout (starting at 10:30 in the top-left corner), odd
+    // indices are full hours and even indices are half-hours.
+    bool is_hour_pip = (i % 2 == 1);
+    bool is_major_pip = (i % 6 == 3); // 12, 3, 6, 9
 
     // Check pip visibility setting
     bool should_draw_pip = false;
     switch (globalSettings.pipVisibility) {
     case PIP_SHOW_ALL:
+      should_draw_pip = is_hour_pip;
+      break;
+    case PIP_SHOW_HALF_HOURS:
       should_draw_pip = true;
       break;
     case PIP_SHOW_MAJOR:
-      should_draw_pip = is_main_pip;
+      should_draw_pip = is_major_pip;
       break;
     case PIP_HIDDEN:
       should_draw_pip = false;
@@ -206,10 +215,10 @@ void draw_center_layer(Layer *layer, GContext *ctx) {
     if (!should_draw_pip)
       continue;
 
-    int length = is_main_pip ? MAIN_PIP_LENGTH : PIP_LENGTH;
+    int length = is_major_pip ? MAIN_PIP_LENGTH : PIP_LENGTH;
 
     // pips are filled rather than stroked so that grays work on b&w watches
-    graphics_context_set_fill_color(ctx, is_main_pip
+    graphics_context_set_fill_color(ctx, is_hour_pip
                                              ? currentTheme.pipColorPrimary
                                              : currentTheme.pipColorSecondary);
 
@@ -241,6 +250,45 @@ void draw_center_layer(Layer *layer, GContext *ctx) {
   }
 }
 
+// Fills a 12-hour day span (0..720, where 0 is 12 o'clock) on the ring,
+// shifting so 10:30 starts at the top-left corner and wrapping if needed.
+static void fill_day_span_12h(GContext *ctx, RingSpan span, GRect bounds,
+                              GRect pipRect, int thickness) {
+  if (span.end - span.start >= MINUTES_PER_CYCLE) {
+    fill_ring_span(ctx, 0, MINUTES_PER_CYCLE, bounds, pipRect, thickness);
+    return;
+  }
+
+  int shiftedStart = (span.start + RECT_SHIFT_MINUTES) % MINUTES_PER_CYCLE;
+  int shiftedEnd = (span.end + RECT_SHIFT_MINUTES) % MINUTES_PER_CYCLE;
+
+  if (shiftedStart < shiftedEnd) {
+    fill_ring_span(ctx, shiftedStart, shiftedEnd, bounds, pipRect, thickness);
+  } else {
+    fill_ring_span(ctx, shiftedStart, MINUTES_PER_CYCLE, bounds, pipRect,
+                   thickness);
+    if (shiftedEnd > 0) {
+      fill_ring_span(ctx, 0, shiftedEnd, bounds, pipRect, thickness);
+    }
+  }
+}
+
+static void draw_twilight_block(GContext *ctx, int minute12, GRect bounds,
+                                GRect innerBounds, GRect pipRect,
+                                int thickness, GColor fillColor) {
+  int shiftedMinute = (minute12 + RECT_SHIFT_MINUTES) % MINUTES_PER_CYCLE;
+  GPoint pos = get_track_position(shiftedMinute, innerBounds, pipRect);
+  GRect rect =
+      GRect(pos.x - thickness / 2, pos.y - thickness / 2, thickness, thickness);
+  // Correct boundaries so the ring doesn't "break" if a block is on an edge
+  rect = snap_to_edges(rect, bounds, thickness);
+
+  graphics_context_set_fill_color(ctx, fillColor);
+  graphics_fill_rect(ctx, rect, 0, GCornerNone);
+  graphics_draw_rect(ctx, GRect(rect.origin.x - 2, rect.origin.y - 2,
+                                rect.size.w + 4, rect.size.h + 4));
+}
+
 void draw_ring_layer(Layer *layer, GContext *ctx) {
   currentTheme = getCurrentColorTheme();
   GRect bounds = layer_get_bounds(layer);
@@ -263,7 +311,7 @@ void draw_ring_layer(Layer *layer, GContext *ctx) {
   int width = bounds.size.w;
   int height = bounds.size.h;
 
-  // Draw outer rectangular ring
+  // Draw outer rectangular ring (night background)
   graphics_context_set_fill_color(ctx, currentTheme.ringNightColor);
 
   // Top bar
@@ -277,63 +325,35 @@ void draw_ring_layer(Layer *layer, GContext *ctx) {
   graphics_fill_rect(ctx, GRect(width - thickness, 0, thickness, height), 0,
                      GCornerNone);
 
-  // Get time and sun position
+  // Get current time on the 12-hour dial (0 = 12 o'clock at top center)
   struct tm *timeInfo = getCurrentTime();
-
-  // Shift time by 15 hours so that it starts at the bottom
-  int shiftedMinute = ((timeInfo->tm_hour + 15) % 24) * 60 + timeInfo->tm_min;
+  int currentMinute = timeInfo->tm_hour * 60 + timeInfo->tm_min;
+  int currentMinute12 = currentMinute % MINUTES_PER_CYCLE;
+  int shiftedMinute =
+      (currentMinute12 + RECT_SHIFT_MINUTES) % MINUTES_PER_CYCLE;
 
   GPoint sunPos = get_track_position(shiftedMinute, sunBounds, pipRect);
 
-  // Apply the same 15-hour shift to the sunrise and sunset times
-  int shiftedSunriseMinute =
-      (currentSolarInfo.sunriseMinute + 15 * 60) % (24 * 60);
-  int shiftedSunsetMinute =
-      (currentSolarInfo.sunsetMinute + 15 * 60) % (24 * 60);
+  // Compute visible day spans and sunrise/sunset events on the 12-hour ring
+  SolarRing12H ring = solarUtils_getRing12H(currentMinute);
 
-  GPoint dayStart =
-      get_track_position(shiftedSunriseMinute, innerBounds, pipRect);
-  GPoint dayEnd = get_track_position(shiftedSunsetMinute, innerBounds, pipRect);
-
-  // Fill the day section, splitting it if it wraps past the start of the day
   graphics_context_set_fill_color(ctx, currentTheme.ringDayColor);
-  if (shiftedSunriseMinute < shiftedSunsetMinute) {
-    fill_ring_span(ctx, shiftedSunriseMinute, shiftedSunsetMinute, bounds,
-                   pipRect, thickness);
-  } else if (shiftedSunriseMinute > shiftedSunsetMinute) {
-    fill_ring_span(ctx, shiftedSunriseMinute, 24 * 60, bounds, pipRect,
-                   thickness);
-    fill_ring_span(ctx, 0, shiftedSunsetMinute, bounds, pipRect, thickness);
+  for (int i = 0; i < ring.daySpanCount; i++) {
+    fill_day_span_12h(ctx, ring.daySpans[i], bounds, pipRect, thickness);
   }
 
-  // Calculate positioning of twilight interface blocks
-  int boxSize = thickness;
+  // Draw visible twilight interface blocks
   graphics_context_set_stroke_color(ctx, currentTheme.ringStrokeColor);
   graphics_context_set_stroke_width(ctx, strokeWidth);
 
-  GRect twilightStartRect = GRect(dayStart.x - boxSize / 2,
-                                  dayStart.y - boxSize / 2, boxSize, boxSize);
-  GRect twilightEndRect =
-      GRect(dayEnd.x - boxSize / 2, dayEnd.y - boxSize / 2, boxSize, boxSize);
-
-  // Correct boundaries of the twilight blocks, if necessary
-  // (this ensures that the ring doesn't "break" if a block is on an edge)
-  twilightStartRect = snap_to_edges(twilightStartRect, bounds, thickness);
-  twilightEndRect = snap_to_edges(twilightEndRect, bounds, thickness);
-
-  // draw sunrise block
-  graphics_context_set_fill_color(ctx, currentTheme.ringSunriseColor);
-  graphics_fill_rect(ctx, twilightStartRect, 0, GCornerNone);
-  graphics_draw_rect(
-      ctx, GRect(twilightStartRect.origin.x - 2, twilightStartRect.origin.y - 2,
-                 twilightStartRect.size.w + 4, twilightStartRect.size.h + 4));
-
-  // draw sunset block
-  graphics_context_set_fill_color(ctx, currentTheme.ringSunsetColor);
-  graphics_fill_rect(ctx, twilightEndRect, 0, GCornerNone);
-  graphics_draw_rect(
-      ctx, GRect(twilightEndRect.origin.x - 2, twilightEndRect.origin.y - 2,
-                 twilightEndRect.size.w + 4, twilightEndRect.size.h + 4));
+  if (ring.showSunrise) {
+    draw_twilight_block(ctx, ring.sunriseMinute12, bounds, innerBounds, pipRect,
+                        thickness, currentTheme.ringSunriseColor);
+  }
+  if (ring.showSunset) {
+    draw_twilight_block(ctx, ring.sunsetMinute12, bounds, innerBounds, pipRect,
+                        thickness, currentTheme.ringSunsetColor);
+  }
 
   // cue the sun!
   graphics_context_set_fill_color(ctx, currentTheme.sunFillColor);

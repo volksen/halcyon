@@ -2,6 +2,7 @@
 #include "drawUtils.h"
 #include "settings.h"
 #include "solarUtils.h"
+#include "utils.h"
 #include <pebble.h>
 
 /*
@@ -132,43 +133,47 @@ static GColor contrasting_color(GColor background) {
              : GColorBlack;
 }
 
-#define NOON_MINUTE (12 * 60)
-
-// minutes between two times of day, the short way around the clock
-static int minutes_apart(int a, int b) {
+// minutes between two times on a 12-hour dial, the short way around
+static int minutes_apart_12h(int a, int b) {
   int diff = (a > b) ? a - b : b - a;
-  return (diff > 12 * 60) ? 24 * 60 - diff : diff;
+  return (diff > MINUTES_PER_HALF_DAY / 2) ? MINUTES_PER_HALF_DAY - diff : diff;
 }
 
-// the ring color at the top of the face (noon), mirroring draw_ring_layer
-static GColor ring_color_at_noon(ColorTheme *theme, int ringWidth) {
-  int sunrise = currentSolarInfo.sunriseMinute;
-  int sunset = currentSolarInfo.sunsetMinute;
+// the ring color at the top of the face (12 o'clock), mirroring draw_ring_layer
+static GColor ring_color_at_top(ColorTheme *theme, int ringWidth) {
+  struct tm *timeInfo = getCurrentTime();
+  int currentMinute = timeInfo->tm_hour * 60 + timeInfo->tm_min;
+  SolarRing12H ring = solarUtils_getRing12H(currentMinute);
 
 #ifdef PBL_ROUND
-  // the twilight arcs span 30 minutes
-  int twilightHalfWidth = 15;
+  // the twilight arcs span 1/30 of the 12-hour ring (24 minutes)
+  int twilightHalfWidth = MINUTES_PER_HALF_DAY / 60;
 #else
   // the twilight blocks are a ring thickness wide, on a top edge that spans
-  // six hours
+  // three hours
   int twilightHalfWidth =
-      (6 * 60 / 2) * RING_THICKNESS / (ringWidth - RING_THICKNESS);
+      (3 * 60 / 2) * RING_THICKNESS / (ringWidth - RING_THICKNESS);
 #endif
 
-  if (minutes_apart(NOON_MINUTE, sunrise) <= twilightHalfWidth) {
+  if (ring.showSunrise &&
+      minutes_apart_12h(0, ring.sunriseMinute12) <= twilightHalfWidth) {
     return theme->ringSunriseColor;
   }
 
-  if (minutes_apart(NOON_MINUTE, sunset) <= twilightHalfWidth) {
+  if (ring.showSunset &&
+      minutes_apart_12h(0, ring.sunsetMinute12) <= twilightHalfWidth) {
     return theme->ringSunsetColor;
   }
 
-  // the day can wrap past midnight when the location is far away
-  bool noonIsDay = (sunrise <= sunset)
-                       ? (NOON_MINUTE >= sunrise && NOON_MINUTE < sunset)
-                       : (NOON_MINUTE >= sunrise || NOON_MINUTE < sunset);
+  bool topIsDay = false;
+  for (int i = 0; i < ring.daySpanCount; i++) {
+    if (ring.daySpans[i].start == 0) {
+      topIsDay = true;
+      break;
+    }
+  }
 
-  return noonIsDay ? theme->ringDayColor : theme->ringNightColor;
+  return topIsDay ? theme->ringDayColor : theme->ringNightColor;
 }
 
 static void status_bar_update(Layer *layer, GContext *ctx) {
@@ -204,7 +209,7 @@ static void status_bar_update(Layer *layer, GContext *ctx) {
 
   ColorTheme theme = getCurrentColorTheme();
   update_icon_color(
-      contrasting_color(ring_color_at_noon(&theme, bounds.size.w)));
+      contrasting_color(ring_color_at_top(&theme, bounds.size.w)));
 
   GSize size = gbitmap_get_bounds(statusIcon).size;
   GRect iconRect = GRect((bounds.size.w - size.w) / 2,

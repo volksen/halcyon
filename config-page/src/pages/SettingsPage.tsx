@@ -101,11 +101,11 @@ export const SettingsPage: React.FC = () => {
             <ColorPicker label="Ring sunset section color" messageKey="SETTING_RING_SUNSET_COLOR" />
             <ColorPicker label="Ring night section color" messageKey="SETTING_RING_NIGHT_COLOR" />
             <ColorPicker
-              label="Dial marker color (primary)"
+              label="Dial marker color (hours)"
               messageKey="SETTING_PIP_COLOR_PRIMARY"
             />
             <ColorPicker
-              label="Dial marker color (secondary)"
+              label="Dial marker color (half-hours)"
               messageKey="SETTING_PIP_COLOR_SECONDARY"
             />
             <ColorPicker
@@ -184,12 +184,12 @@ export const SettingsPage: React.FC = () => {
                   messageKey="SETTING_NIGHT_RING_NIGHT_COLOR"
                 />
                 <ColorPicker
-                  label="Dial marker color (primary)"
+                  label="Dial marker color (hours)"
                   messageKey="SETTING_NIGHT_PIP_COLOR_PRIMARY"
                   bwAllowGrey={false}
                 />
                 <ColorPicker
-                  label="Dial marker color (secondary)"
+                  label="Dial marker color (half-hours)"
                   messageKey="SETTING_NIGHT_PIP_COLOR_SECONDARY"
                   bwAllowGrey={false}
                 />
@@ -356,8 +356,9 @@ export const SettingsPage: React.FC = () => {
           label="Dial Markings"
           messageKey="SETTING_PIP_VISIBILITY"
           options={[
-            { label: 'All (Every Hour)', value: 0 },
-            { label: 'Only major (Every 3 hours)', value: 1 },
+            { label: 'Every hour (12 hours)', value: 0 },
+            { label: 'Hours & half-hours (30 min)', value: 3 },
+            { label: 'Only major (12, 3, 6, 9)', value: 1 },
             { label: 'None', value: 2 },
           ]}
         />

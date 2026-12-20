@@ -21,18 +21,23 @@ void draw_center_layer(Layer *layer, GContext *ctx) {
   int pip_length = 3;      // Length for smaller pips
   int long_pip_length = 4; // Length for cardinal direction pips (longer)
 
-  // Loop to draw the pips
+  // Loop to draw the pips (24 evenly spaced positions = every 30 minutes)
   for (int i = 0; i < numPips; i++) {
-    // Determine if the current pip is a "main" pip (e.g., cardinal directions)
-    bool is_main_pip = (i % (numPips / 8) == 0);
+    // On the 12-hour layout (starting at 12:00 at the top), even indices are
+    // full hours and odd indices are half-hours.
+    bool is_hour_pip = (i % 2 == 0);
+    bool is_major_pip = (i % 6 == 0); // 12, 3, 6, 9
 
     bool should_draw_pip = false;
     switch (globalSettings.pipVisibility) {
     case PIP_SHOW_ALL:
+      should_draw_pip = is_hour_pip;
+      break;
+    case PIP_SHOW_HALF_HOURS:
       should_draw_pip = true;
       break;
     case PIP_SHOW_MAJOR:
-      should_draw_pip = is_main_pip;
+      should_draw_pip = is_major_pip;
       break;
     case PIP_HIDDEN:
       should_draw_pip = false;
@@ -42,12 +47,12 @@ void draw_center_layer(Layer *layer, GContext *ctx) {
     if (!should_draw_pip)
       continue;
 
-    int length = is_main_pip ? long_pip_length : pip_length;
+    int length = is_major_pip ? long_pip_length : pip_length;
 
-    // Set color based on pip type
-    graphics_context_set_stroke_color(
-        ctx, is_main_pip ? currentTheme.pipColorPrimary
-                         : currentTheme.pipColorSecondary);
+    // Set color based on pip type: primary for hours, secondary for half-hours
+    graphics_context_set_stroke_color(ctx, is_hour_pip
+                                               ? currentTheme.pipColorPrimary
+                                               : currentTheme.pipColorSecondary);
     graphics_context_set_stroke_width(ctx, 3);
 
     int angle = (i * TRIG_MAX_ANGLE) / numPips;
@@ -76,65 +81,45 @@ void draw_ring_layer(Layer *layer, GContext *ctx) {
   int expanded_edge_thickness = EDGE_THICKNESS + expansion;
 
   int strokeWidth = RING_STROKE_WIDTH;
-  int hourShift = 12;
 
   // Draw outer ring
   graphics_context_set_fill_color(ctx, currentTheme.ringStrokeColor);
   graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
                        expanded_edge_thickness, 0, TRIG_MAX_ANGLE);
 
-  // Get time and sun position
+  // Get current time on the 12-hour dial (0 = 12 o'clock at top)
   struct tm *timeInfo = getCurrentTime();
-  int hour = timeInfo->tm_hour;
-  int minute = timeInfo->tm_min;
-
-  // Shift time by 12 hours so that it starts at the bottom
-  int shiftedHour = (hour + hourShift) % 24;
-  float progress = ((shiftedHour % 24) + (minute / 60.0f)) / 24.0f;
+  int currentMinute = timeInfo->tm_hour * 60 + timeInfo->tm_min;
+  int currentMinute12 = currentMinute % MINUTES_PER_HALF_DAY;
 
   // Calculate sun position using polar coordinates (using original bounds)
   GRect sunBoundingRect =
       GRect(bounds.origin.x + SUN_INSET, bounds.origin.y + SUN_INSET,
             bounds.size.w - SUN_INSET * 2, bounds.size.h - SUN_INSET * 2);
-  int angle = (int)(TRIG_MAX_ANGLE * progress);
+  int angle = (currentMinute12 * TRIG_MAX_ANGLE) / MINUTES_PER_HALF_DAY;
   GPoint sunPos =
       gpoint_from_polar(sunBoundingRect, GOvalScaleModeFitCircle, angle);
 
-  // Apply the same 12-hour shift to the sunrise and sunset times
-  int shiftedSunriseMinute =
-      (currentSolarInfo.sunriseMinute + hourShift * 60) % (24 * 60);
-  int shiftedSunsetMinute =
-      (currentSolarInfo.sunsetMinute + hourShift * 60) % (24 * 60);
+  // Compute visible day spans and sunrise/sunset events on the 12-hour ring
+  SolarRing12H ring = solarUtils_getRing12H(currentMinute);
 
-  // Calculate sunrise and sunset positions using polar coordinates
-  int dayStartAngle = (int)((shiftedSunriseMinute / 1440.0f) * TRIG_MAX_ANGLE);
-  int dayEndAngle = (int)((shiftedSunsetMinute / 1440.0f) * TRIG_MAX_ANGLE);
-
-  // Draw the night area as the whole ring, then the day on top of it
+  // Draw the night area as the whole ring, then the day spans on top of it
   graphics_context_set_fill_color(ctx, currentTheme.ringNightColor);
   graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
                        expanded_thickness, 0, TRIG_MAX_ANGLE);
 
   graphics_context_set_fill_color(ctx, currentTheme.ringDayColor);
-  if (dayStartAngle > dayEndAngle) {
-    // Usual case: daylight at noon, so the day wraps past the top
+  for (int i = 0; i < ring.daySpanCount; i++) {
+    int startAngle =
+        (ring.daySpans[i].start * TRIG_MAX_ANGLE) / MINUTES_PER_HALF_DAY;
+    int endAngle =
+        (ring.daySpans[i].end * TRIG_MAX_ANGLE) / MINUTES_PER_HALF_DAY;
     graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
-                         expanded_thickness, dayStartAngle, TRIG_MAX_ANGLE);
-    graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
-                         expanded_thickness, 0, dayEndAngle);
-  } else {
-    // Night at noon (e.g. a far-away manual location)
-    graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
-                         expanded_thickness, dayStartAngle, dayEndAngle);
+                         expanded_thickness, startAngle, endAngle);
   }
 
-  // Calculate the angle for the sunrise/sunset arcs to be centered around the
-  // times
-  int arcLength = TRIG_MAX_ANGLE / 30; // 30-minute arc length
-  int sunriseStartAngle = dayStartAngle - arcLength / 2;
-  int sunriseEndAngle = dayStartAngle + arcLength / 2;
-  int sunsetStartAngle = dayEndAngle - arcLength / 2;
-  int sunsetEndAngle = dayEndAngle + arcLength / 2;
+  // Arc length for visible sunrise/sunset blocks
+  int arcLength = TRIG_MAX_ANGLE / 30;
   // slightly narrower arc stroke on gabbro
 #if defined(PBL_PLATFORM_GABBRO)
   int arcStroke = TRIG_MAX_ANGLE / 270;
@@ -142,26 +127,37 @@ void draw_ring_layer(Layer *layer, GContext *ctx) {
   int arcStroke = TRIG_MAX_ANGLE / 180;
 #endif
 
+  int sunriseAngle =
+      (ring.sunriseMinute12 * TRIG_MAX_ANGLE) / MINUTES_PER_HALF_DAY;
+  int sunsetAngle =
+      (ring.sunsetMinute12 * TRIG_MAX_ANGLE) / MINUTES_PER_HALF_DAY;
+
   graphics_context_set_fill_color(ctx, currentTheme.ringStrokeColor);
+  if (ring.showSunrise) {
+    graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
+                         expanded_thickness,
+                         sunriseAngle - arcLength / 2 - arcStroke,
+                         sunriseAngle + arcLength / 2 + arcStroke);
+  }
+  if (ring.showSunset) {
+    graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
+                         expanded_thickness,
+                         sunsetAngle - arcLength / 2 - arcStroke,
+                         sunsetAngle + arcLength / 2 + arcStroke);
+  }
 
-  // Draw the border behind sunrise
-  graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
-                       expanded_thickness, sunriseStartAngle - arcStroke,
-                       sunriseEndAngle + arcStroke);
-
-  // Draw the border behind sunset
-  graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
-                       expanded_thickness, sunsetStartAngle - arcStroke,
-                       sunsetEndAngle + arcStroke);
-
-  // Draw the sunrise and sunset arcs
-  graphics_context_set_fill_color(ctx, currentTheme.ringSunriseColor);
-  graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
-                       expanded_thickness, sunriseStartAngle, sunriseEndAngle);
-
-  graphics_context_set_fill_color(ctx, currentTheme.ringSunsetColor);
-  graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
-                       expanded_thickness, sunsetStartAngle, sunsetEndAngle);
+  if (ring.showSunrise) {
+    graphics_context_set_fill_color(ctx, currentTheme.ringSunriseColor);
+    graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
+                         expanded_thickness, sunriseAngle - arcLength / 2,
+                         sunriseAngle + arcLength / 2);
+  }
+  if (ring.showSunset) {
+    graphics_context_set_fill_color(ctx, currentTheme.ringSunsetColor);
+    graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
+                         expanded_thickness, sunsetAngle - arcLength / 2,
+                         sunsetAngle + arcLength / 2);
+  }
 
   // Draw the sun position
   graphics_context_set_stroke_width(ctx, strokeWidth);

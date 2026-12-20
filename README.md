@@ -1,13 +1,13 @@
 ![Halcyon showing 10:38AM](screenshots/platforms/emery-am.png) ![Halcyon showing 10:38PM](screenshots/platforms/emery-pm.png)
 
-# Halcyon
-An analog-digital watchface featuring the solar day!
+# 12h Halcyon
+A fork of the awesome Halcyon watchface by Freakified!
 
-Halcyon represents the 24 hours of the day as a ring around the edges of your watch, highlighting the sunrise, sunset, and the position of the sun! (Inspired by the PebbleOS 3.9-era sleep visualization!)
+Halcyon represents the 12 hours of am and pm of the day as a ring around the edges of your watch, highlighting the sunrise, sunset, and the position of the sun!
 
 ### Features:
 
-- Watch the hours of your day slip away as the sun moves through the 24-hour outer dial!
+- Watch the hours of your day slip away as the sun moves through the 12-hour outer dial!
 - Select from various different exciting color presets, with separate themes for nighttime and daytime!
 - An absolutely unreasonable amount of color customization! Create, save, load, and share custom themes!
 - Widgets! Up to 4 user-selectable widgets, including weather, heartrate, steps, and more!

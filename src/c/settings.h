@@ -75,7 +75,8 @@
 typedef enum {
   PIP_SHOW_ALL = 0,
   PIP_SHOW_MAJOR = 1,
-  PIP_HIDDEN = 2
+  PIP_HIDDEN = 2,
+  PIP_SHOW_HALF_HOURS = 3
 } PipVisibilityType;
 
 typedef enum { TEMP_UNIT_CELSIUS = 0, TEMP_UNIT_FAHRENHEIT = 1 } TempUnitType;
