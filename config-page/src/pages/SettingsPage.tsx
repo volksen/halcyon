@@ -356,9 +356,8 @@ export const SettingsPage: React.FC = () => {
           label="Dial Markings"
           messageKey="SETTING_PIP_VISIBILITY"
           options={[
-            { label: 'Every hour (12 hours)', value: 0 },
-            { label: 'Hours & half-hours (30 min)', value: 3 },
-            { label: 'Only major (12, 3, 6, 9)', value: 1 },
+            { label: 'Hour markings', value: 0 },
+            { label: 'Hours and 30min markers', value: 1 },
             { label: 'None', value: 2 },
           ]}
         />

@@ -36,9 +36,6 @@ void draw_center_layer(Layer *layer, GContext *ctx) {
     case PIP_SHOW_HALF_HOURS:
       should_draw_pip = true;
       break;
-    case PIP_SHOW_MAJOR:
-      should_draw_pip = is_major_pip;
-      break;
     case PIP_HIDDEN:
       should_draw_pip = false;
       break;
